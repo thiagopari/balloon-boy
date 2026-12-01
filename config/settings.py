@@ -15,7 +15,7 @@ class ModelConfig:
     """LLM model configuration"""
     # Local model (Ollama)
     local_host: str = os.getenv("OLLAMA_HOST", "http://localhost:11434")
-    local_model: str = os.getenv("OLLAMA_MODEL", "gemma2:9b-instruct-q4_K_M")
+    local_model: str = os.getenv("OLLAMA_MODEL", "qwen2.5:7b")
     local_timeout: int = 60
     
     # OpenAI API

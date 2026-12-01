@@ -64,9 +64,13 @@ class BalloonBoyAgentWithTools:
         print("  🔌 Registering tools with AI...")
         for tool_def in self.tool_manager.get_tool_definitions():
             tool_name = tool_def["function"]["name"]
+            # Use closure to capture tool_name correctly
+            def make_tool_func(name):
+                return lambda **kwargs: self.tool_manager.execute_tool(name, **kwargs)
+            
             self.llm.register_tool(
                 name=tool_name,
-                function=lambda name=tool_name, **kwargs: self.tool_manager.execute_tool(name, **kwargs),
+                function=make_tool_func(tool_name),
                 definition=tool_def
             )
         
@@ -205,7 +209,11 @@ def interactive_cli():
     print("  /learn <category> <key> <value> - Teach a fact")
     print("  /profile - Show user profile")
     print("  /stats - Show statistics")
+    print("  /paste - Enter multi-line input mode")
     print("  /quit or /exit - Exit")
+    print("\nMulti-line input:")
+    print("  • Type /paste then paste text, type 'END' on new line")
+    print("  • Or end your message with \\ to continue on next line")
     print("\n" + "=" * 60 + "\n")
     
     # Initialize agent
@@ -226,6 +234,41 @@ def interactive_cli():
             
             if not user_input:
                 continue
+            
+            # Check for multi-line input mode
+            if user_input.endswith('\\'):
+                # Backslash continuation - enter multi-line mode
+                print("     (Multi-line mode - type 'END' on new line when done)")
+                lines = [user_input[:-1]]  # Remove the backslash
+                
+                while True:
+                    try:
+                        line = input("     ... ").strip()
+                        if line.upper() == 'END':
+                            break
+                        lines.append(line)
+                    except EOFError:
+                        break
+                
+                user_input = '\n'.join(lines)
+                print(f"     ✓ Got {len(lines)} lines of input\n")
+            
+            # Alternative: /paste command for multi-line input
+            elif user_input.lower() == '/paste':
+                print("     📋 Multi-line mode - paste your text, then type 'END' on new line")
+                lines = []
+                
+                while True:
+                    try:
+                        line = input("     ... ")
+                        if line.strip().upper() == 'END':
+                            break
+                        lines.append(line)
+                    except EOFError:
+                        break
+                
+                user_input = '\n'.join(lines)
+                print(f"     ✓ Got {len(lines)} lines of input\n")
             
             # Handle commands
             if user_input.startswith("/"):

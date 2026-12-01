@@ -64,12 +64,20 @@ class ResumeGenerator:
         )
         
         # Determine primary focus based on keywords
+        # WEB DEV CATEGORIES FIRST (higher priority!)
         focus_keywords = {
+            # Web development (check these first!)
+            "web-dev": ["react", "typescript", "javascript", "nextjs", "vue", "angular", "frontend", "ui", "ux", "web development", "html", "css", "vite"],
+            "full-stack": ["full stack", "full-stack", "fullstack", "fastapi", "flask", "django", "node.js", "nodejs", "express", "backend", "database", "postgresql", "postgres", "api"],
+            "frontend": ["react", "typescript", "javascript", "nextjs", "vue", "frontend", "ui", "ux", "three.js", "webgl", "vite"],
+            "backend": ["fastapi", "flask", "django", "api", "backend", "rest", "restful", "websocket", "database", "postgresql", "node.js", "express"],
+            "devops": ["docker", "kubernetes", "k8s", "aws", "gcp", "azure", "cloud", "deployment", "ci/cd", "devops", "infrastructure"],
+            # Robotics categories
             "mechatronics": ["mechatronics", "mechanical", "electrical", "servo", "motor", "actuator"],
             "software": ["software", "programming", "python", "c++", "ros", "algorithm"],
             "controls": ["control", "pid", "feedback", "trajectory", "motion planning", "kalman"],
-            "computer-vision": ["vision", "opencv", "image", "camera", "perception", "3d reconstruction"],
-            "machine-learning": ["machine learning", "ml", "ai", "neural", "classification", "deep learning"],
+            "computer-vision": ["vision", "opencv", "image", "camera", "perception", "3d reconstruction", "slam"],
+            "machine-learning": ["machine learning", "ml", "ai", "neural", "classification", "deep learning", "llm", "gpt"],
             "state-estimation": ["localization", "slam", "odometry", "sensor fusion", "kalman", "state estimation"]
         }
         
@@ -79,15 +87,19 @@ class ResumeGenerator:
         
         primary_focus = max(focus_scores, key=focus_scores.get)
         
-        # Get top 2 projects
-        top_2_projects = [p[0] for p in ranked_projects[:2]]
+        # If no clear focus (all zeros), default to "software"
+        if focus_scores[primary_focus] == 0:
+            primary_focus = "software"
+        
+        # Get top 3 projects
+        top_3_projects = [p[0] for p in ranked_projects[:3]]
         
         return {
             "primary_focus": primary_focus,
             "project_scores": project_scores,
             "keyword_matches": keyword_matches,
-            "recommended_projects": top_2_projects,
-            "reasoning": self._explain_selection(top_2_projects, keyword_matches, primary_focus)
+            "recommended_projects": top_3_projects,
+            "reasoning": self._explain_selection(top_3_projects, keyword_matches, primary_focus)
         }
     
     def _explain_selection(self, projects: List[str], matches: Dict, focus: str) -> str:
@@ -135,33 +147,41 @@ class ResumeGenerator:
         # Step 2: Select projects and variants
         project1_id = analysis['recommended_projects'][0]
         project2_id = analysis['recommended_projects'][1]
+        project3_id = analysis['recommended_projects'][2]
         
         # Determine which bullet variant to use based on focus
         variant_map = {
+            # Web dev variants (NEW!)
+            "web-dev": "frontend_focus",
+            "full-stack": "fullstack_focus",
+            "frontend": "frontend_focus",
+            "backend": "backend_focus",
+            "devops": "devops_focus",
+            # Robotics variants
             "mechatronics": "mechanical_focus",
             "software": "software_focus",
             "controls": "controls_focus",
-            "computer-vision": "software_focus",
+            "computer-vision": "cv_focus",
             "machine-learning": "ml_focus",
-            "state-estimation": "controls_focus"
+            "state-estimation": "controls_focus",
+            "embedded": "embedded_focus",
+            "systems": "systems_focus",
+            "ai": "ai_focus"
         }
         
         variant = variant_map.get(analysis['primary_focus'], "full")
         
-        # Check if projects have this variant, fallback to full
-        proj1 = get_project_info(project1_id, "full")
-        if variant in proj1.get("bullet_points", {}).get("bullet_points", {}):
-            variant1 = variant
-        else:
-            variant1 = "full"
+        # Use same variant for all 3 projects for consistency
+        variant1 = variant2 = variant3 = variant
         
-        variant2 = variant1  # Use same variant for both
-        
-        print(f"    Using bullet variant: {variant1}")
+        print(f"    Using bullet variant: {variant}")
         
         # Step 3: Generate LaTeX
         print("  📝 Generating LaTeX...")
-        latex_content = create_tailored_resume(project1_id, project2_id, variant1, variant2)
+        latex_content = create_tailored_resume(
+            project1_id, project2_id, project3_id,
+            variant1, variant2, variant3
+        )
         
         # Step 4: Create filename
         # Sanitize company and position names for filename
@@ -185,8 +205,8 @@ class ResumeGenerator:
                 "pdf_path": pdf_path,
                 "tex_path": tex_path,
                 "analysis": analysis,
-                "projects_used": [project1_id, project2_id],
-                "variants": [variant1, variant2],
+                "projects_used": [project1_id, project2_id, project3_id],
+                "variants": [variant1, variant2, variant3],
                 "status": "success"
             }
             

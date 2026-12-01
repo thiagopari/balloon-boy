@@ -15,11 +15,11 @@ class Message:
 
 class OllamaClient:
     """
-    Client for local Gemma 2 9B via Ollama
+    Client for local Qwen 2.5 7B via Ollama
     Fast, free, private - use for 80% of queries
     """
     
-    def __init__(self, model: str = "gemma2:9b-instruct-q4_K_M", host: str = "http://localhost:11434"):
+    def __init__(self, model: str = "qwen2.5:7b", host: str = "http://localhost:11434"):
         self.model = model
         self.host = host
         self.client = ollama.Client(host=host)

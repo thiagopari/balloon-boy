@@ -2,33 +2,42 @@
 Tool Manager for Balloon Boy
 Manages all available tools and their execution
 """
-from tools.web_fetch import WebFetchTool, get_fetch_tool_definition
 from ddgs import DDGS
 from datetime import datetime
 from typing import Dict, Callable, List
 import json
+import os
+from tools.web_fetch import WebFetchTool
 from tools.resume_generator import ResumeGenerator
-
+from tools.selenium_browser import BrowserController
+import time
 class ToolManager:
     """
     Central registry for all Balloon Boy's tools
-    
-    Current tools:
-    - get_current_date: Returns actual current date
-    - web_search: Search the internet for information
-    - search_news: Search for recent news
     """
     
     def __init__(self):
         self.search = DDGS()
+        self.tools = {}
+        self.definitions = []
+        
+        # Initialize sub-components
+        from tools.web_fetch import WebFetchTool
         self.fetcher = WebFetchTool()
-        self.tools = {}  # name -> function mapping
-        self.definitions = []  # OpenAI function definitions
+        
+        from tools.resume_generator import ResumeGenerator
         self.resume_gen = ResumeGenerator()
-
-        # Register built-in tools
+        
+        # ADD THIS - Initialize Code Executor
+        from tools.code_executor import CodeExecutor
+        self.code_executor = CodeExecutor(timeout=60)
+        
+        # Lazy load
+        self.browser = None
+        self.computer_agent = None
+        
+        # Register tools
         self._register_builtin_tools()
-    
     def _register_builtin_tools(self):
         """Register all built-in tools"""
         
@@ -40,7 +49,7 @@ class ToolManager:
                 "type": "function",
                 "function": {
                     "name": "get_current_date",
-                    "description": "Get the actual current date and time. Use when asked 'what is today's date', 'what day is it', or when you need to know the current date.",
+                    "description": "Get the actual current date and time. Use when asked about today's date or current time.",
                     "parameters": {
                         "type": "object",
                         "properties": {},
@@ -58,22 +67,17 @@ class ToolManager:
                 "type": "function",
                 "function": {
                     "name": "web_search",
-                    "description": (
-                        "Search the internet for current information. "
-                        "Use for: movie reviews, current events, recent news, "
-                        "weather, sports scores, product info, or any information "
-                        "beyond your knowledge cutoff (October 2023)."
-                    ),
+                    "description": "Search the internet for current information beyond October 2023 knowledge cutoff. Use for: news, weather, current events, recent info.",
                     "parameters": {
                         "type": "object",
                         "properties": {
                             "query": {
                                 "type": "string",
-                                "description": "Search query (e.g., 'Primate movie 2024 reviews', 'weather Boston today')"
+                                "description": "Search query"
                             },
                             "max_results": {
                                 "type": "integer",
-                                "description": "Number of results to return (1-5)",
+                                "description": "Number of results (1-5)",
                                 "default": 3
                             }
                         },
@@ -91,7 +95,7 @@ class ToolManager:
                 "type": "function",
                 "function": {
                     "name": "search_news",
-                    "description": "Search specifically for recent news articles. Use when asked about recent events, breaking news, or current happenings.",
+                    "description": "Search for recent news articles about a topic.",
                     "parameters": {
                         "type": "object",
                         "properties": {
@@ -101,7 +105,7 @@ class ToolManager:
                             },
                             "max_results": {
                                 "type": "integer",
-                                "description": "Number of news articles (1-5)",
+                                "description": "Number of articles (1-5)",
                                 "default": 3
                             }
                         },
@@ -110,8 +114,17 @@ class ToolManager:
                 }
             }
         )
-
-        # Tool 4: Generate tailored resume
+        
+        # Tool 4: Fetch webpage content
+        from tools.web_fetch import get_fetch_tool_definition
+        
+        self.register_tool(
+            name="fetch_webpage",
+            function=self._fetch_webpage,
+            definition=get_fetch_tool_definition()
+        )
+        
+        # Tool 5: Generate tailored resume
         self.register_tool(
             name="generate_tailored_resume",
             function=self._generate_resume,
@@ -119,7 +132,7 @@ class ToolManager:
                 "type": "function",
                 "function": {
                     "name": "generate_tailored_resume",
-                    "description": "Generate a tailored resume PDF for a job. Analyzes job description, selects best matching projects, compiles to PDF in ~/resumes/",
+                    "description": "Generate a tailored resume PDF for a job application. Analyzes job description, selects best matching projects, compiles to PDF in ~/resumes/",
                     "parameters": {
                         "type": "object",
                         "properties": {
@@ -141,30 +154,141 @@ class ToolManager:
                 }
             }
         )
-        # Tool 5: Fetch webpage content
-        self.register_tool(
-            name = "fetch_webpage",
-            function = self._fetch_webpage,
-            definition = get_fetch_tool_definition()
-        )
-    def _fetch_webpage(self,url:str) -> str:
-        """Fetch webpage content (tool implementation)"""
-        return self.fetcher.fetch_url(url)
+        
+        # Tool 6: Computer control (conditional registration based on display availability)
+        # Only register if we can potentially use it (has DISPLAY environment variable)
+        if os.environ.get('DISPLAY'):
+            # Even with DISPLAY, delay the import until first use
+            self.register_tool(
+                name="execute_computer_task",
+                function=self._execute_computer_task,
+                definition={
+                    "type": "function",
+                    "function": {
+                        "name": "execute_computer_task",
+                        "description": "Control computer using vision and mouse/keyboard. Use for desktop automation tasks that require GUI interaction.",
+                        "parameters": {
+                            "type": "object",
+                            "properties": {
+                                "task": {
+                                    "type": "string",
+                                    "description": "Task description"
+                                },
+                                "max_steps": {
+                                    "type": "integer",
+                                    "description": "Max actions (default 15)",
+                                    "default": 15
+                                }
+                            },
+                            "required": ["task"]
+                        }
+                    }
+                }
+            )
+            print("     ✓ Computer control tool registered (will lazy-load when used)")
+        else:
+            print("     ⚠️  Computer control skipped (no DISPLAY - run in GUI session to enable)")
 
-    def _generate_resume(self, job_description: str, company_name: str, position_name: str) -> str:
-        """Generate resume tool implementation"""
-        result = self.resume_gen.generate_resume(job_description, company_name, position_name)
+        # Tool: Navigate browser
+        self.register_tool(
+            name="browser_navigate",
+            function=self._browser_navigate,
+            definition={
+                "type": "function",
+                "function": {
+                    "name": "browser_navigate",
+                    "description": "Navigate browser to a URL. Opens Chrome automatically if not already open.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "url": {
+                                "type": "string",
+                                "description": "URL to visit (e.g., 'youtube.com', 'google.com')"
+                            }
+                        },
+                        "required": ["url"]
+                    }
+                }
+            }
+        )
+        
+        # Tool: Search YouTube
+        self.register_tool(
+            name="browser_search_youtube",
+            function=self._browser_search_youtube,
+            definition={
+                "type": "function",
+                "function": {
+                    "name": "browser_search_youtube",
+                    "description": "Search YouTube for videos. Opens browser, navigates to YouTube, and searches.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "query": {
+                                "type": "string",
+                                "description": "YouTube search query (e.g., 'Extended Kalman Filter tutorials')"
+                            }
+                        },
+                        "required": ["query"]
+                    }
+                }
+            }
+        )
+
+        # Tool: Adaptive Search
+        from tools.code_executor import get_code_execution_tool_definition
+
+        self.register_tool(
+            name="execute_python_code",
+            function=self._execute_code,
+            definition=get_code_execution_tool_definition()
+        )
+
+        # After browser_search_youtube, add:
+        self.register_tool(
+            name="browser_search_web",
+            function=self._browser_search_web,
+            definition={
+                "type": "function",
+                "function": {
+                    "name": "browser_search_web",
+                    "description": "Search DuckDuckGo in browser for general web queries. No CAPTCHA issues! Use for: movies, restaurants, products, anything non-YouTube.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "query": {"type": "string", "description": "Search query"}
+                        },
+                        "required": ["query"]
+                    }
+                }
+            }
+        )
+
+    def _execute_code(self, code: str, description: str) -> str:
+        """Execute AI-generated Python code"""
+        print(f"\n  💻 EXECUTING AI-GENERATED CODE")
+        print(f"  📋 Purpose: {description}")
+        print(f"  📏 Code length: {len(code)} characters")
+        print(f"  📝 First 100 chars: {code[:100]}")
+        
+        print(f"  🔄 About to call code_executor.execute_code()...")  # NEW
+        
+        try:
+            result = self.code_executor.execute_code(code, description)
+            print(f"  ✅ Executor returned!")  # NEW
+        except Exception as e:
+            print(f"  ❌ EXCEPTION: {e}")  # NEW
+            import traceback
+            traceback.print_exc()
+            return f"❌ Executor exception: {e}"
+        
+        print(f"  📊 Result status: {result['status']}")  # NEW
         
         if result["status"] == "success":
-            return (
-                f"✅ Resume generated!\n\n"
-                f"📄 PDF: {result['pdf_path']}\n\n"
-                f"Projects: {result['projects_used']}\n"
-                f"{result['analysis']['reasoning']}"
-            )
+            return f"✅ Code executed!\n\n{result['stdout']}"
         else:
-            return f"❌ Failed: {result.get('error', 'Unknown error')}"
-            
+            return f"❌ Error:\n{result.get('stderr', result.get('error'))}"
+         
     def register_tool(self, name: str, function: Callable, definition: Dict):
         """Register a new tool"""
         self.tools[name] = function
@@ -183,14 +307,14 @@ class ToolManager:
     
     def get_tool_definitions(self) -> List[Dict]:
         """Get all tool definitions for OpenAI API"""
-        return self.definitions
-    
-    # Built-in tool implementations
+        return self.definitions    
+
+    # ========== TOOL IMPLEMENTATIONS ==========
     
     def _get_current_date(self) -> str:
         """Get current date"""
         now = datetime.now()
-        return now.strftime("%B %d, %Y at %I:%M %p")  # e.g., "January 02, 2026 at 03:45 PM"
+        return now.strftime("%B %d, %Y at %I:%M %p")
     
     def _web_search(self, query: str, max_results: int = 3) -> str:
         """Search the web"""
@@ -200,7 +324,6 @@ class ToolManager:
             if not results:
                 return "No results found."
             
-            # Format results
             output = f"Search results for '{query}':\n\n"
             for i, r in enumerate(results, 1):
                 output += f"{i}. {r.get('title', 'No title')}\n"
@@ -220,7 +343,6 @@ class ToolManager:
             if not results:
                 return "No news found."
             
-            # Format results
             output = f"News results for '{query}':\n\n"
             for i, r in enumerate(results, 1):
                 output += f"{i}. {r.get('title', 'No title')}\n"
@@ -232,46 +354,136 @@ class ToolManager:
             
         except Exception as e:
             return f"News search failed: {str(e)}"
-
-
-# Example usage
-if __name__ == "__main__":
-    import os
-    from dotenv import load_dotenv
     
-    load_dotenv()
+    def _fetch_webpage(self, url: str) -> str:
+        """Fetch webpage content"""
+        return self.fetcher.fetch_url(url)
     
-    # Create tool manager
-    tools = ToolManager()
+    def _generate_resume(self, job_description: str, company_name: str, position_name: str) -> str:
+        """Generate tailored resume"""
+        try:
+            result = self.resume_gen.generate_resume(job_description, company_name, position_name)
+            
+            if result["status"] == "success":
+                projects = result['projects_used']
+                return (
+                    f"✅ Resume generated successfully!\n\n"
+                    f"📄 PDF Location: {result['pdf_path']}\n\n"
+                    f"Projects Selected:\n"
+                    f"1. {self.resume_gen.projects.get(projects[0], {}).get('name', projects[0])}\n"
+                    f"2. {self.resume_gen.projects.get(projects[1], {}).get('name', projects[1])}\n"
+                    f"3. {self.resume_gen.projects.get(projects[2], {}).get('name', projects[2])}\n\n"
+                    f"Bullet Variant: {result['variants'][0]}\n\n"
+                    f"Selection Reasoning:\n{result['analysis']['reasoning']}"
+                )
+            else:
+                return f"❌ Resume generation failed: {result.get('error', 'Unknown error')}"
+                
+        except Exception as e:
+            return f"❌ Error generating resume: {str(e)}"
     
-    # Create OpenAI client with tools
-    client = OpenAIClientWithTools(
-        api_key=os.getenv("OPENAI_API_KEY"),
-        model="gpt-4o-mini"
-    )
-    
-    # Register all tools
-    for tool_def in tools.get_tool_definitions():
-        tool_name = tool_def["function"]["name"]
+    def _execute_computer_task(self, task: str, max_steps: int = 15) -> str:
+        """Execute computer control task (lazy loading)"""
         
-        # Use closure to capture tool_name
-        def make_tool_func(name):
-            return lambda **kwargs: tools.execute_tool(name, **kwargs)
+        # Lazy initialization
+        if self.computer_agent is None:
+            print(f"\n🖥️  COMPUTER CONTROL REQUESTED")
+            print(f"📋 Task: {task}")
+            print(f"⚠️  This will control your mouse and keyboard!")
+            print(f"  Initializing computer control...")
+            
+            try:
+                from tools.computer_control import ComputerAgent
+                self.computer_agent = ComputerAgent(
+                    openai_api_key=os.getenv("OPENAI_API_KEY")
+                )
+            except Exception as e:
+                return f"❌ Computer control unavailable: {e}\n\nMake sure PyAutoGUI and display access are working."
         
-        client.register_tool(
-            name=tool_name,
-            function=make_tool_func(tool_name),
-            definition=tool_def
+        # Execute task
+        result = self.computer_agent.execute_task(
+            task=task,
+            confirm_each_action=True,
+            save_screenshots=True
         )
+        
+        if result["status"] == "success":
+            return (
+                f"✅ Task completed successfully!\n\n"
+                f"Actions taken: {len(result['actions_taken'])}\n"
+                f"Screenshots: ~/balloon_boy_screenshots/\n\n"
+                f"Steps:\n" + "\n".join(f"{i+1}. {a}" for i, a in enumerate(result['actions_taken']))
+            )
+        else:
+            return f"❌ Task {result['status']}: {result.get('reason', result.get('error', 'Unknown'))}"
+    def _browser_navigate(self, url: str) -> str:
+        """Navigate browser to URL"""
+        # Lazy initialization
+        if self.browser is None:
+            print("  🌐 Starting Chrome browser...")
+            from tools.selenium_browser import BrowserController
+            self.browser = BrowserController(browser="chrome", headless=False)
+        
+        result = self.browser.navigate(url)
+        
+        if result["status"] == "success":
+            return f"✅ Navigated to {result['url']}\nPage title: {result['title']}"
+        else:
+            return f"❌ Navigation failed: {result.get('error')}"
     
-    # Test: Ask about current date
-    print("\n📅 Testing date tool...")
-    messages = [Message(role="user", content="What is today's date?")]
-    response = client.generate_with_tools(messages)
-    print(f"Response: {response}\n")
+    def _browser_search_youtube(self, query: str) -> str:
+        """Search YouTube"""
+        # Lazy initialization
+        if self.browser is None:
+            print("  🌐 Starting Chrome browser...")
+            from tools.selenium_browser import BrowserController
+            self.browser = BrowserController(browser="chrome", headless=False)
+        
+        print(f"  📺 Searching YouTube for: {query}")
+        
+        # Navigate to YouTube
+        result = self.browser.navigate("youtube.com")
+        if result["status"] != "success":
+            return f"❌ Failed to open YouTube: {result.get('error')}"
+        
+        time.sleep(2)  # Let page load
+        
+        # Find search box and search
+        try:
+            result = self.browser.type_text("search_query", query, by="name", press_enter=True)
+            
+            if result["status"] == "success":
+                time.sleep(2)  # Let results load
+                return f"✅ YouTube search completed!\n\nSearch query: '{query}'\n\nChrome browser is open showing results."
+            else:
+                return f"❌ Search failed: {result.get('error')}"
+        except Exception as e:
+            return f"❌ Error during search: {e}"
     
-    # Test: Ask about a movie
-    print("\n🎬 Testing web search...")
-    messages = [Message(role="user", content="Tell me about the movie Primate and if it's any good")]
-    response = client.generate_with_tools(messages)
-    print(f"Response: {response}")
+    def _browser_search_web(self, query: str) -> str:
+        """Search DuckDuckGo in browser (no CAPTCHA!)"""
+        if self.browser is None:
+            print("  🌐 Starting Chrome browser...")
+            from tools.selenium_browser import BrowserController
+            self.browser = BrowserController(browser="chrome", headless=False)
+        
+        print(f"  🔍 Searching DuckDuckGo for: {query}")
+        
+        # Navigate to DuckDuckGo
+        result = self.browser.navigate("duckduckgo.com")
+        if result["status"] != "success":
+            return f"❌ Failed to open DuckDuckGo: {result.get('error')}"
+        
+        time.sleep(2)
+        
+        # DuckDuckGo search is simple - just the input with id='searchbox_input'
+        try:
+            result = self.browser.type_text("searchbox_input", query, by="id", press_enter=True)
+            
+            if result["status"] == "success":
+                time.sleep(2)
+                return f"✅ DuckDuckGo search completed!\n\nQuery: '{query}'\n\nChrome browser is open showing results."
+            else:
+                return f"❌ Search failed: {result.get('error')}"
+        except Exception as e:
+            return f"❌ Error: {e}"

@@ -1,5 +1,5 @@
 """
-Intelligent routing between local Gemma 2 9B and Claude API
+Intelligent routing between local Qwen 2.5"7b and Claude API
 """
 import re
 from enum import Enum
@@ -8,7 +8,7 @@ from typing import Optional
 
 class ModelChoice(Enum):
     """Which model to use"""
-    LOCAL = "local"  # Gemma 2 9B via Ollama
+    LOCAL = "local"  # QWEN 2.5 7b via Ollama
     CLAUDE = "claude"  # Claude Sonnet 4.5 API
 
 @dataclass
@@ -23,7 +23,7 @@ class ModelRouter:
     Decides which model to use based on query complexity
     
     Strategy:
-    - Local (Gemma 9B): Simple queries, fast tasks, privacy-sensitive
+    - Local (Qwen 2.5 7b): Simple queries, fast tasks, privacy-sensitive
     - Claude API: Complex reasoning, code generation, multi-step tasks
     """
     
@@ -149,7 +149,7 @@ class ModelRouter:
         """Human-readable explanation of routing decision"""
         if decision.model == ModelChoice.LOCAL:
             return (
-                f"✓ Using Gemma 2 9B (local) - {decision.reasoning}\n"
+                f"✓ Using Qwen 2.5 7b (local) - {decision.reasoning}\n"
                 f"  Fast, private, no API costs"
             )
         else:

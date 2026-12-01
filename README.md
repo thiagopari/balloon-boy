@@ -4,7 +4,13 @@ Balloon Boy is a desktop LLM agent I built as a personal project (Oct 2025 – F
 
 ## What's in it
 - **Model routing** (`agent/router.py`): a complexity score sends each message to a local model through Ollama or to a hosted API model (OpenAI or Anthropic).
-- **Tools** (`tools/manager.py`): current date, web and news search (DuckDuckGo through `ddgs`), URL fetch (requests + BeautifulSoup), and tailored resume generation (LaTeX to PDF with `pdflatex`).
+- **Tools** (`tools/manager.py`):
+  - current date, web and news search (DuckDuckGo through `ddgs`), and URL fetch (requests + BeautifulSoup);
+  - tailored resume generation (LaTeX to PDF with `pdflatex`);
+  - **browser control** with Selenium: open a page, search the web, search YouTube (`tools/selenium_browser.py`);
+  - **code execution**: the model writes Python, which runs in a subprocess in a scratch folder with a 60-second timeout (`tools/code_executor.py`). There's no sandbox, so it's for local use only;
+  - **vision-based computer control**: it draws a coordinate grid on a screenshot, GPT-4o picks where to act, and pyautogui clicks or types (`tools/computer_control.py`, `tools/screenshot_grid.py`).
+- **Hybrid mode** (`agent/orchestrator_tools_hybrid.py`): Qwen 2.5 7B on Ollama, falling back to GPT-4o-mini.
 - **Memory** (`memory/system.py`):
   - episodic: past conversations in ChromaDB, found by vector search;
   - semantic: facts about the user in SQLite.
