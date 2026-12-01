@@ -2,3 +2,10 @@
 # secrets
 config/.env
 .env
+
+# local environment and data (created on first run)
+venv/
+__pycache__/
+*.pyc
+data/*.db
+data/memories/
